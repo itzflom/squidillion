@@ -117,7 +117,26 @@ button:disabled { cursor: not-allowed; opacity: .55; box-shadow: none; }
 .fuse i { display: block; height: 100%; background: var(--cyan); transform-origin: left; }
 .echo { min-height: 1.35em; text-align: center; color: #ffb866; text-shadow: 0 0 6px #050a14, 0 0 6px #050a14; text-wrap: balance; }
 .echo:not(:empty) { padding: 6px 12px; background: rgb(5 10 20 / .8); }
-.hint { justify-self: center; }
+.tools { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
+.tools .hint { margin-right: auto; }
+.skip { flex: none; }
+.corner.sums { right: calc(max(10px, 50% - 452px) + 52px); display: grid; place-items: center; padding: 0; }
+.sums[aria-expanded="true"] { border-color: var(--cyan); }
+.calculator { align-self: flex-end; width: min(100%, 340px); padding: 10px; background: #0c1729; box-shadow: inset 0 0 0 3px var(--cyan); }
+.screen { display: flex; gap: 4px; }
+.screen input { flex: 1; min-width: 0; height: 48px; padding: 4px 10px; border: 2px solid #2b88a5; background: #050a14; font-size: 26px; text-align: right; }
+.screen input::placeholder { color: #8ea3c0; opacity: 1; }
+.oops { color: #ffb866; text-align: right; }
+.keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 4px; }
+.keys button, .use { min-width: 0; min-height: 44px; padding: 0; border: 0; background: #1a3052; font-size: 24px; }
+.keys .sign { background: #122440; color: var(--cyan); }
+.keys .equals, .use { background: var(--pink); color: #14060c; }
+.keys .equals { grid-column: span 2; }
+.use { padding: 0 12px; letter-spacing: .06em; }
+.keys button:hover { background: #28487a; }
+.keys .equals:hover, .use:hover { background: #ff80a8; }
+.keys button:active, .use:active { transform: translateY(2px); }
+[hidden] { display: none !important; }
 p.hint { padding: 8px 14px; background: rgb(10 19 35 / .94); color: #dce9f8; }
 .options { flex: 1; display: grid; gap: 8px; }
 .options button { display: grid; grid-template-columns: 1.6em 1fr; width: 100%; min-height: 48px; padding: 8px 12px; border: 2px solid #2b88a5; background: #0a1323; text-align: left; line-height: 1.15; }
@@ -201,6 +220,10 @@ mark { background: var(--pink); color: #14060c; padding: 0 5px; }
 .tip { color: #dce9f8; }
 .tip b { font-weight: 400; color: var(--gold); }
 
+@media (min-width: 1250px) {
+  .corner.sums { top: 136px; right: calc(50% - 452px); }
+  .calculator { position: absolute; top: 190px; right: calc(50% - 622px); width: 296px; z-index: 3; }
+}
 @media (min-width: 700px) {
   .prompt { margin: 0 80px 0 44px; }
   .play { padding-bottom: 80px; }
@@ -1639,6 +1662,19 @@ sss.......
 .ss.....ss
 .ss.....ss
 .ss.....ss`,
+  sums: `
+cccccccccccc
+c..........c
+c.wwwwwwww.c
+c.wwwwwwww.c
+c..........c
+c.yy.yy.pp.c
+c.yy.yy.pp.c
+c..........c
+c.yy.yy.pp.c
+c.yy.yy.pp.c
+c..........c
+cccccccccccc`,
   gear: `
 ....ss....
 .ss.ss.ss.
@@ -2060,6 +2096,177 @@ const plunge = (from, metresDown, tick) =>
     sea.plunge = { from, to: from + metresDown, time: calm.matches ? 1 : 900 + metresDown * 2.7, tick, done };
   });
 
+const readSum = (text) => {
+  const tidy = text.toLowerCase().replace(/[\s,]/g, "").replace(/sqrt/g, "√").replace(/pi/g, "π").replace(/[x*]/g, "×").replace(/\//g, "÷").replace(/[−–]/g, "-");
+  const parts = tidy.match(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[-+×÷^²³√π()]|./g) || [];
+  let at = 0;
+
+  const take = (sign) => parts[at] === sign && ++at > 0;
+  const isNumber = (part) => /^[\d.]/.test(part ?? "");
+  const startsValue = () => /^[√π(]/.test(parts[at] ?? "") || (isNumber(parts[at]) && !isNumber(parts[at - 1]));
+
+  const atom = () => {
+    if (take("√")) return Math.sqrt(take("-") ? -atom() : atom());
+
+    if (take("π")) return Math.PI;
+
+    if (take("(")) {
+      const inside = sum();
+
+      if (at < parts.length && !take(")")) throw new Error("bracket");
+
+      return inside;
+    }
+
+    if (!isNumber(parts[at])) throw new Error("number");
+
+    return Number(parts[at++]);
+  };
+
+  const power = () => {
+    let value = atom();
+
+    for (;;) {
+      if (take("²")) value **= 2;
+      else if (take("³")) value **= 3;
+      else if (take("^")) return value ** signed();
+      else return value;
+    }
+  };
+
+  const signed = () => (take("-") ? -signed() : take("+") ? signed() : power());
+
+  const joined = () => {
+    let value = signed();
+
+    while (startsValue()) value *= power();
+
+    return value;
+  };
+
+  const product = () => {
+    let value = joined();
+
+    for (;;) {
+      if (take("×")) value *= joined();
+      else if (take("÷")) value /= joined();
+      else return value;
+    }
+  };
+
+  const sum = () => {
+    let value = product();
+
+    for (;;) {
+      if (take("+")) value += product();
+      else if (take("-")) value -= product();
+      else return value;
+    }
+  };
+
+  const answer = sum();
+
+  if (at < parts.length) throw new Error("left over");
+
+  return answer;
+};
+
+const KEYPAD = ["7", "8", "9", "÷", "⌫", "C", "4", "5", "6", "×", "(", ")", "1", "2", "3", "-", "x²", "√", "0", ".", "π", "+", "="];
+const KEY_NAMES = { "÷": "divide", "×": "times", "-": "minus", "+": "plus", "⌫": "delete", C: "clear", "x²": "squared", "√": "square root", "π": "pi", "=": "equals", "(": "open bracket", ")": "close bracket", ".": "point" };
+
+const makeCalculator = () => {
+  let solved = false;
+  let target = null;
+  const screen = el("input", { id: "sum", autocomplete: "off", spellcheck: false, maxLength: 80, "aria-label": "Sum", placeholder: "0" });
+  const note = el("p", { className: "oops", role: "status" });
+
+  if (coarse.matches) screen.inputMode = "none";
+
+  const work = () => {
+    if (!screen.value.trim()) return null;
+    let answer = NaN;
+
+    try {
+      answer = readSum(screen.value);
+    } catch {
+      note.textContent = "that sum is not finished";
+
+      return null;
+    }
+
+    if (!Number.isFinite(answer)) {
+      note.textContent = "no answer to that one";
+
+      return null;
+    }
+
+    note.textContent = "";
+    screen.value = String(Number(answer.toPrecision(12)));
+    solved = true;
+
+    return screen.value;
+  };
+
+  const startFresh = (key) => {
+    if (solved && /^[\d.(√π]$/.test(key)) screen.value = "";
+    solved = false;
+    note.textContent = "";
+  };
+
+  const press = (key) => {
+    beep(520, 500, 0.03);
+
+    if (key === "=") return work();
+    startFresh(key);
+
+    if (key === "C") screen.value = "";
+    else if (key === "⌫") {
+      const [from, to] = [screen.selectionStart, screen.selectionEnd];
+      screen.setRangeText("", from === to ? Math.max(0, from - 1) : from, to, "end");
+    } else screen.setRangeText(key === "x²" ? "²" : key, screen.selectionStart, screen.selectionEnd, "end");
+  };
+
+  const use = el("button", { type: "button", className: "use", hidden: true, title: "Put this in the answer box", onclick: () => {
+    const answer = work();
+
+    if (answer === null) return;
+    target.value = answer;
+
+    if (!roomy.matches) fold(true);
+    else target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest" });
+  } }, "USE");
+
+  const panel = el("section", { id: "calculator", className: "calculator", hidden: true, "aria-label": "Calculator" },
+    el("div", { className: "screen" }, screen, use), note,
+    el("div", { className: "keys" }, KEYPAD.map((key) => el("button", { type: "button", className: /[\d.]/.test(key) ? "" : key === "=" ? "equals" : "sign", "aria-label": KEY_NAMES[key], onclick: () => press(key) }, key))));
+
+  const button = el("button", { type: "button", className: "corner right sums", title: "Calculator", "aria-label": "Calculator", "aria-expanded": "false", "aria-controls": "calculator", onclick: () => fold(!panel.hidden) }, icon("sums", 2));
+
+  const fold = (shut) => {
+    panel.hidden = shut;
+    button.setAttribute("aria-expanded", String(!shut));
+
+    if (!shut) screen.focus({ preventScroll: true });
+    else if (target && !coarse.matches) target.focus({ preventScroll: true });
+  };
+
+  screen.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      work();
+    } else if (e.key === "Escape") fold(true);
+    else if (e.key.length === 1 || e.key === "Backspace") startFresh(e.key);
+  });
+
+  const fill = (field) => {
+    target = field;
+    use.hidden = !field;
+  };
+
+  return { panel, button, fill, fold };
+};
+
 const TOPICS = [
   ["A", "Design in theory", [
     ["A1.1", "Ergonomics"], ["A2.1", "User-centred research methods"], ["A2.2", "Prototyping techniques"], ["A3.1", "Material classification and properties"],
@@ -2313,6 +2520,9 @@ const soundButton = () => {
   return b;
 };
 
+const roomy = matchMedia("(min-width: 1250px)");
+const calculator = makeCalculator();
+
 const unseenCount = (mode) => pool(mode).filter((c) => !timesSeen(c)).length;
 const topicSummary = () => (store.topics.length === 24 ? "all 24" : `${store.topics.length} of 24`);
 
@@ -2394,6 +2604,8 @@ const home = () => {
         "obvious answers float. rare ones sink you.",
         "explain prompts count your keywords and rank them. use the terms a mark scheme wants.",
         "sums: give 3 significant figures. each wrong try costs a tier.",
+        "stuck? skip it for 0 points. you can retry it at the end.",
+        "the calculator folds out from the icon next to the sound button.",
         "every point is 10 metres. 700 is the trench.",
         "the rarity tiers are an estimate, not a count of real players.",
       ].map((t) => el("li", {}, t)))),
@@ -2447,8 +2659,12 @@ const ask = () => {
     item.st ? el("ol", {}, item.st.map(([, text], i) => el("li", {}, el("b", {}, ROMAN[i]), el("span", {}, text)))) : null, foot);
 
   const count = el("b", {}, "3");
-  const dock = el("div", { className: "dock" }, el("p", { className: "wait" }, "descending · the clock starts in ", count));
-  show("ready", hud(), quit(), soundButton(), el("div", { className: "play" }, box, dock));
+  const skip = el("button", { type: "button", className: "small skip", title: "Skip this prompt for 0 points", onclick: () => land({ pts: 0, given: "", skipped: true, line: "No points, no penalty." }) }, "SKIP");
+  const dock = el("div", { className: "dock" }, el("p", { className: "wait" }, "descending · the clock starts in ", count), el("div", { className: "tools" }, skip));
+  calculator.fill(null);
+
+  if (!roomy.matches) calculator.fold(true);
+  show("ready", hud(), quit(), soundButton(), calculator.button, el("div", { className: "play" }, box, calculator.panel, dock));
   document.getElementById("stem").focus({ preventScroll: true });
 
   const land = (result) => {
@@ -2519,14 +2735,18 @@ const ask = () => {
       };
 
       dive.keys = (key) => LETTERS.includes(key.toUpperCase()) && choose(LETTERS.indexOf(key.toUpperCase()));
-      dock.replaceChildren(el("div", { className: "line" }, sonar, el("div", { className: "options", role: "group", "aria-labelledby": "stem" }, item.options.map((o, i) => el("button", { type: "button", onclick: () => choose(i) }, el("b", {}, LETTERS[i]), el("span", {}, o.text))))), el("div", { className: "fuse" }, bar));
+      dock.replaceChildren(el("div", { className: "tools" }, skip), el("div", { className: "line" }, sonar, el("div", { className: "options", role: "group", "aria-labelledby": "stem" }, item.options.map((o, i) => el("button", { type: "button", onclick: () => choose(i) }, el("b", {}, LETTERS[i]), el("span", {}, o.text))))), el("div", { className: "fuse" }, bar));
     } else {
       const long = card.kind === "explain";
       const field = el(long ? "textarea" : "input", { id: "answer", autocomplete: "off", autocapitalize: "off", spellcheck: false, maxLength: long ? 600 : 80, "aria-labelledby": "stem", placeholder: long ? "explain it. enter sends it" : "" });
 
       if (long) field.rows = 3;
 
-      if (card.kind === "calc" && !item.q.bin) field.inputMode = "decimal";
+      if (card.kind === "calc" && !item.q.bin) {
+        field.inputMode = "decimal";
+        calculator.fill(field);
+      }
+
       value = () => field.value;
       const go = () => { submit(field.value); field.focus(); };
 
@@ -2544,7 +2764,7 @@ const ask = () => {
         field.focus();
       } }, "HINT, costs a tier") : null;
 
-      dock.replaceChildren(echo, hint || "", el("div", { className: "line" }, sonar, el("div", { className: "typed" }, field, unit), el("button", { type: "button", className: "dive", onclick: go }, "DIVE")), el("div", { className: "fuse" }, bar));
+      dock.replaceChildren(echo, el("div", { className: "tools" }, hint, skip), el("div", { className: "line" }, sonar, el("div", { className: "typed" }, field, unit), el("button", { type: "button", className: "dive", onclick: go }, "DIVE")), el("div", { className: "fuse" }, bar));
 
       if (!coarse.matches || dive.log.length) field.focus({ preventScroll: true });
     }
@@ -2659,6 +2879,7 @@ const reveal = (rec) => {
   const { card } = item;
   const last = dive.log.length === dive.items.length;
   const tier = rec.pts ? tierOf(rec.pts) : null;
+  const heading = tier ? tier[1] : rec.skipped ? "Skipped" : "Nothing landed";
   sea.lines = null;
   sea.to = total() * 10;
   const next = el("button", { type: "button", className: "descend", onclick: last ? finish : ask }, last ? "SURFACE ▲" : "DESCEND ▼");
@@ -2666,7 +2887,7 @@ const reveal = (rec) => {
   const line = rec.line || (card.kind === "calc" && rec.pts && rec.pts < CALC_WORTH[card.lv] ? "Right in the end. First try pays more." : tier?.[4]) || "";
   show("tier", hud(last), quit(), soundButton(), el("section", { className: "tier", style: `--tone:${tier ? tier[3] : "#8ea3c0"}`, "aria-label": "Result" },
     tier ? icon(tier[2], tier[2] === "gold" ? 3 : 4) : null,
-    el("h1", { tabIndex: -1 }, tier ? tier[1] : "Nothing landed"),
+    el("h1", { tabIndex: -1 }, heading),
     quoted ? el("p", { className: "quote" }, quoted) : null,
     el("p", { className: "points" }, el("b", {}, `+${rec.pts} PTS`), rec.pts ? ` · sink ${group(rec.pts * 10)}m` : ""),
     rec.found ? el("ol", { className: "ranked" }, rec.found.toSorted((a, b) => b.pts - a.pts).map((k) => el("li", {}, el("b", {}, `+${k.pts}`), k.name))) : null,
@@ -2674,7 +2895,7 @@ const reveal = (rec) => {
     line ? el("p", { className: "quip" }, line) : null,
     el("div", { className: "row" },
       el("button", { type: "button", className: "small", onclick: () => dialog(card.kind === "calc" ? "Working" : "Answers", [el("p", { className: "dim" }, stemOf(item)), lesson(rec)], [["Close"]]) }, card.kind === "calc" ? "WORKING" : "ANSWERS"), next)));
-  live.textContent = `${tier ? tier[1] : "Nothing landed"}. ${rec.pts} points. ${line}`;
+  live.textContent = `${heading}. ${rec.pts} points. ${line}`;
 
   if (rec.pts) chime(rec.pts);
   else beep(150, 60, 0.5, "triangle", 0.08);
@@ -2707,7 +2928,7 @@ const finish = () => {
 
   const entries = dive.log.map((r, i) => el("details", { id: `log-${i}` },
     el("summary", {}, r.pts ? icon(tierOf(r.pts)[2], r.pts === 100 ? 1 : 2) : el("span", { className: "none" }, "×"), el("span", {}, stemOf(r.item)), el("b", {}, `+${r.pts}`)),
-    el("p", {}, "You: ", el("b", {}, r.given || "nothing landed")), lesson(r)));
+    el("p", {}, "You: ", el("b", {}, r.given || (r.skipped ? "skipped" : "nothing landed"))), lesson(r)));
 
   const chart = el("div", { className: "chart" },
     [0, 25, 50, 75, 100].map((p) => el("i", { style: `--p:${p}` }, p ? `-${p}` : "0")),
@@ -2730,7 +2951,7 @@ const finish = () => {
 };
 
 document.addEventListener("keydown", (e) => {
-  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector("dialog[open]")) dive?.keys?.(e.key);
+  if (e.key.length === 1 && !e.target.closest("input, textarea") && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector("dialog[open]")) dive?.keys?.(e.key);
 });
 
 document.addEventListener("pointerdown", (e) => {

@@ -6,6 +6,8 @@ A rarity quiz for IB DP Design Technology (first assessment 2027). Seven typed p
 - Calculations with new numbers every time and full working
 - Longer answers marked by keyword
 - A Paper 1 mode with multiple-choice questions
+- Skip any prompt for 0 points
+- A fold-out calculator for the sums
 
 The whole game is `index.html`. Open it in a browser, or serve it with GitHub Pages. Progress is saved in your own browser.
 
