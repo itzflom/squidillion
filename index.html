@@ -131,7 +131,8 @@ button:disabled { cursor: not-allowed; opacity: .55; box-shadow: none; }
 .keys button, .use { min-width: 0; min-height: 44px; padding: 0; border: 0; background: #1a3052; font-size: 24px; }
 .keys .sign { background: #122440; color: var(--cyan); }
 .keys .equals, .use { background: var(--pink); color: #14060c; }
-.keys .equals { grid-column: span 2; }
+.keys .equals { grid-area: 4 / 5 / 6 / 7; font-size: 40px; }
+.keys .zero { grid-column: span 2; }
 .use { padding: 0 12px; letter-spacing: .06em; }
 .keys button:hover { background: #28487a; }
 .keys .equals:hover, .use:hover { background: #ff80a8; }
@@ -220,6 +221,10 @@ mark { background: var(--pink); color: #14060c; padding: 0 5px; }
 .tip { color: #dce9f8; }
 .tip b { font-weight: 400; color: var(--gold); }
 
+@media (max-width: 1249px) {
+  .play:has(.calculator:not([hidden])) { gap: 10px; }
+  .calculator:not([hidden]) + .dock .echo:empty { display: none; }
+}
 @media (min-width: 1250px) {
   .corner.sums { top: 136px; right: calc(50% - 452px); }
   .calculator { position: absolute; top: 190px; right: calc(50% - 622px); width: 296px; z-index: 3; }
@@ -2096,19 +2101,21 @@ const plunge = (from, metresDown, tick) =>
     sea.plunge = { from, to: from + metresDown, time: calm.matches ? 1 : 900 + metresDown * 2.7, tick, done };
   });
 
-const readSum = (text) => {
+const readSum = (text, last = NaN) => {
   const tidy = text.toLowerCase().replace(/[\s,]/g, "").replace(/sqrt/g, "√").replace(/pi/g, "π").replace(/[x*]/g, "×").replace(/\//g, "÷").replace(/[−–]/g, "-");
-  const parts = tidy.match(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[-+×÷^²³√π()]|./g) || [];
+  const parts = tidy.match(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|ans|[-+×÷^²³√π()]|./g) || [];
   let at = 0;
 
   const take = (sign) => parts[at] === sign && ++at > 0;
   const isNumber = (part) => /^[\d.]/.test(part ?? "");
-  const startsValue = () => /^[√π(]/.test(parts[at] ?? "") || (isNumber(parts[at]) && !isNumber(parts[at - 1]));
+  const startsValue = () => /^(?:[√π(]|ans)/.test(parts[at] ?? "") || (isNumber(parts[at]) && !isNumber(parts[at - 1]));
 
   const atom = () => {
     if (take("√")) return Math.sqrt(take("-") ? -atom() : atom());
 
     if (take("π")) return Math.PI;
+
+    if (take("ans")) return last;
 
     if (take("(")) {
       const inside = sum();
@@ -2171,10 +2178,14 @@ const readSum = (text) => {
   return answer;
 };
 
-const KEYPAD = ["7", "8", "9", "÷", "⌫", "C", "4", "5", "6", "×", "(", ")", "1", "2", "3", "-", "x²", "√", "0", ".", "π", "+", "="];
-const KEY_NAMES = { "÷": "divide", "×": "times", "-": "minus", "+": "plus", "⌫": "delete", C: "clear", "x²": "squared", "√": "square root", "π": "pi", "=": "equals", "(": "open bracket", ")": "close bracket", ".": "point" };
+const KEYPAD = ["▲", "▼", "(", ")", "⌫", "C", "7", "8", "9", "÷", "x²", "√", "4", "5", "6", "×", "π", "Ans", "1", "2", "3", "-", "=", "0", ".", "+"];
+const KEY_NAMES = { "▲": "previous sum", "▼": "next sum", Ans: "Ans, your last answer", "÷": "divide", "×": "times", "-": "minus", "+": "plus", "⌫": "delete", C: "clear", "x²": "squared", "√": "square root", "π": "pi", "=": "equals", "(": "open bracket", ")": "close bracket", ".": "point" };
 
 const makeCalculator = () => {
+  const past = [];
+  let spot = 0;
+  let draft = { text: "", solved: false };
+  let last = NaN;
   let solved = false;
   let target = null;
   const screen = el("input", { id: "sum", autocomplete: "off", spellcheck: false, maxLength: 80, "aria-label": "Sum", placeholder: "0" });
@@ -2183,11 +2194,15 @@ const makeCalculator = () => {
   if (coarse.matches) screen.inputMode = "none";
 
   const work = () => {
-    if (!screen.value.trim()) return null;
+    const sum = screen.value.trim();
+
+    if (!sum) return null;
+
+    if (solved) return sum;
     let answer = NaN;
 
     try {
-      answer = readSum(screen.value);
+      answer = readSum(sum, last);
     } catch {
       note.textContent = "that sum is not finished";
 
@@ -2202,28 +2217,57 @@ const makeCalculator = () => {
 
     note.textContent = "";
     screen.value = String(Number(answer.toPrecision(12)));
+    last = answer;
     solved = true;
+
+    if (past.at(-1) !== sum) past.push(sum);
+
+    if (past.length > 30) past.shift();
+    spot = past.length;
 
     return screen.value;
   };
 
-  const startFresh = (key) => {
-    if (solved && /^[\d.(√π]$/.test(key)) screen.value = "";
+  const recall = (step) => {
+    note.textContent = past.length ? "" : "no earlier sums yet";
+
+    if (spot === past.length) draft = { text: screen.value, solved };
+    spot = Math.min(past.length, Math.max(0, spot + step));
+    const sum = spot === past.length ? draft : { text: past[spot], solved: false };
+    screen.value = sum.text;
+    solved = sum.solved;
+  };
+
+  const touched = () => {
     solved = false;
+    spot = past.length;
     note.textContent = "";
+  };
+
+  const startFresh = (key) => {
+    if (solved && /^(?:[\d.(√πaps]|Ans)$/.test(key)) screen.value = "";
+    touched();
+  };
+
+  const rubOut = () => {
+    const [from, to] = [screen.selectionStart, screen.selectionEnd];
+    const size = /ans$/i.test(screen.value.slice(0, from)) ? 3 : 1;
+    screen.setRangeText("", from === to ? Math.max(0, from - size) : from, to, "end");
   };
 
   const press = (key) => {
     beep(520, 500, 0.03);
 
     if (key === "=") return work();
+
+    if (key === "▲") return recall(-1);
+
+    if (key === "▼") return recall(1);
     startFresh(key);
 
     if (key === "C") screen.value = "";
-    else if (key === "⌫") {
-      const [from, to] = [screen.selectionStart, screen.selectionEnd];
-      screen.setRangeText("", from === to ? Math.max(0, from - 1) : from, to, "end");
-    } else screen.setRangeText(key === "x²" ? "²" : key, screen.selectionStart, screen.selectionEnd, "end");
+    else if (key === "⌫") rubOut();
+    else screen.setRangeText(key === "x²" ? "²" : key, screen.selectionStart, screen.selectionEnd, "end");
   };
 
   const use = el("button", { type: "button", className: "use", hidden: true, title: "Put this in the answer box", onclick: () => {
@@ -2239,7 +2283,7 @@ const makeCalculator = () => {
 
   const panel = el("section", { id: "calculator", className: "calculator", hidden: true, "aria-label": "Calculator" },
     el("div", { className: "screen" }, screen, use), note,
-    el("div", { className: "keys" }, KEYPAD.map((key) => el("button", { type: "button", className: /[\d.]/.test(key) ? "" : key === "=" ? "equals" : "sign", "aria-label": KEY_NAMES[key], onclick: () => press(key) }, key))));
+    el("div", { className: "keys" }, KEYPAD.map((key) => el("button", { type: "button", className: { "=": "equals", 0: "zero" }[key] || (/[\d.]/.test(key) ? "" : "sign"), "aria-label": KEY_NAMES[key], onclick: () => press(key) }, key))));
 
   const button = el("button", { type: "button", className: "corner right sums", title: "Calculator", "aria-label": "Calculator", "aria-expanded": "false", "aria-controls": "calculator", onclick: () => fold(!panel.hidden) }, icon("sums", 2));
 
@@ -2255,9 +2299,13 @@ const makeCalculator = () => {
     if (e.key === "Enter") {
       e.preventDefault();
       work();
+    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      recall(e.key === "ArrowUp" ? -1 : 1);
     } else if (e.key === "Escape") fold(true);
-    else if (e.key.length === 1 || e.key === "Backspace") startFresh(e.key);
+    else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) startFresh(e.key);
   });
+  screen.addEventListener("input", touched);
 
   const fill = (field) => {
     target = field;
@@ -2605,7 +2653,7 @@ const home = () => {
         "explain prompts count your keywords and rank them. use the terms a mark scheme wants.",
         "sums: give 3 significant figures. each wrong try costs a tier.",
         "stuck? skip it for 0 points. you can retry it at the end.",
-        "the calculator folds out from the icon next to the sound button.",
+        "the calculator folds out from the icon next to the sound button. ▲ ▼ step through your sums, Ans is your last answer.",
         "every point is 10 metres. 700 is the trench.",
         "the rarity tiers are an estimate, not a count of real players.",
       ].map((t) => el("li", {}, t)))),
